@@ -8,6 +8,8 @@ import { CatalogosModule } from './modules/catalogos/catalogos.module';
 import { AsignacionesModule } from './modules/asignaciones/asignaciones.module';
 import { SolicitudesModule } from './modules/solicitudes/solicitudes.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
+import { NotificacionesModule } from './modules/notificaciones/notificaciones.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { UsuariosModule } from './modules/usuarios/usuarios.module';
     UsuariosModule,
     SolicitudesModule,
     AsignacionesModule,
+    NotificacionesModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

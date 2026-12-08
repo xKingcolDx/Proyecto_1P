@@ -13,10 +13,14 @@ import { SolicitudResponseDto } from './dto/solicitud-response.dto';
 import { CambiarEstadoDto } from './dto/cambiar-estado.dto';
 import { RoleNombre } from '../usuarios/enums/role-nombre.enum';
 import { JwtPayload } from '../../modules/auth/interfaces/jwt-payload.interface';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
 
 @Injectable()
 export class SolicitudesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificacionesService: NotificacionesService,
+  ) {}
 
   private mapSolicitud(s: any): SolicitudResponseDto {
     return {
@@ -131,25 +135,23 @@ export class SolicitudesService {
         },
       });
 
-      // Notificar a coordinadores/admins
+      // Notificar a coordinadores/admins (fuera de la transacción para usar NotificacionesService)
       const coordinadores = await tx.usuarios.findMany({
         where: { rol_id: { in: [1, 2] }, activo: true }, // admin=1, coordinador=2
         select: { id: true },
       });
 
-      await tx.notificaciones.createMany({
-        data: coordinadores.map((c: any) => ({
-          usuario_id: c.id,
-          solicitud_id: sol.id,
-          tipo: 'NUEVA_SOLICITUD',
-          mensaje: `Nueva solicitud ${codigo} de ${cliente.razon_social}`,
-        })),
-      });
-
-      return sol;
+      return { sol, coordinadores: coordinadores.map((c: any) => c.id) };
     });
 
-    return this.findOne(solicitud.id);
+    // Notificar via NotificacionesService (WebSocket + DB)
+    await Promise.all(
+      solicitud.coordinadores.map((uid: number) =>
+        this.notificacionesService.notificarNuevaSolicitud(uid, solicitud.sol.codigo, cliente.razon_social),
+      ),
+    );
+
+    return this.findOne(solicitud.sol.id);
   }
 
   async findAll(
@@ -351,21 +353,27 @@ export class SolicitudesService {
           comentario: dto.comentario,
         },
       });
-
-      // Notificar al cliente y técnico asignado
-      const notificarA = [solicitud.creadoPor];
-      const asignacion = solicitud.asignaciones?.[0];
-      if (asignacion) notificarA.push(asignacion.tecnicoId);
-
-      await tx.notificaciones.createMany({
-        data: notificarA.map((uid: any) => ({
-          usuario_id: uid,
-          solicitud_id: id,
-          tipo: 'CAMBIO_ESTADO',
-          mensaje: `Solicitud ${solicitud.codigo} cambió a ${nuevoEstado.nombre}${dto.comentario ? ': ' + dto.comentario : ''}`,
-        })),
-      });
     });
+
+    // Notificar via NotificacionesService (WebSocket + DB)
+    const notificarA = [solicitud.creadoPor];
+    const asignacion = solicitud.asignaciones?.[0];
+    if (asignacion) notificarA.push(asignacion.tecnicoId);
+
+    await Promise.all(
+      notificarA.map((uid: number) =>
+        this.notificacionesService.notificarCambioEstado(uid, solicitud.codigo, nuevoEstado.nombre, dto.comentario),
+      ),
+    );
+
+    // Si se cerró, notificar cierre
+    if (nuevoEstado.es_final) {
+      await Promise.all(
+        notificarA.map((uid: number) =>
+          this.notificacionesService.notificarCierre(uid, solicitud.codigo),
+        ),
+      );
+    }
 
     return this.findOne(id);
   }

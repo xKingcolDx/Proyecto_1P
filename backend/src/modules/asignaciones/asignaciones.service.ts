@@ -11,10 +11,14 @@ import { CreateAsignacionDto } from './dto/create-asignacion.dto';
 import { AsignacionResponseDto } from './dto/asignacion-response.dto';
 import { RoleNombre } from '../usuarios/enums/role-nombre.enum';
 import { JwtPayload } from '../../modules/auth/interfaces/jwt-payload.interface';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
 
 @Injectable()
 export class AsignacionesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificacionesService: NotificacionesService,
+  ) {}
 
   private mapAsignacion(a: any): AsignacionResponseDto {
     return {
@@ -116,30 +120,26 @@ export class AsignacionesService {
         });
       }
 
-      // Notificar al técnico
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: tecnico.usuario_id,
-          solicitud_id: dto.solicitudId,
-          tipo: 'ASIGNACION',
-          mensaje: `Se te ha asignado la solicitud ${solicitud.codigo}: ${dto.motivo}`,
-        },
-      });
-
-      // Notificar al cliente
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: solicitud.creado_por,
-          solicitud_id: dto.solicitudId,
-          tipo: 'ASIGNACION',
-          mensaje: `Tu solicitud ${solicitud.codigo} ha sido asignada a ${tecnico.usuarios.nombre} ${tecnico.usuarios.apellido}`,
-        },
-      });
-
-      return asig;
+      return { asig, tecnico, solicitud };
     });
 
-    return this.findOne(asignacion.id);
+    // Notificar via NotificacionesService (WebSocket + DB)
+    await Promise.all([
+      this.notificacionesService.notificarAsignacion(
+        asignacion.tecnico.usuario_id,
+        asignacion.solicitud.codigo,
+        `${asignacion.tecnico.usuarios.nombre} ${asignacion.tecnico.usuarios.apellido}`,
+        dto.motivo,
+      ),
+      this.notificacionesService.notificarAsignacion(
+        asignacion.solicitud.creado_por,
+        asignacion.solicitud.codigo,
+        `${asignacion.tecnico.usuarios.nombre} ${asignacion.tecnico.usuarios.apellido}`,
+        dto.motivo,
+      ),
+    ]);
+
+    return this.findOne(asignacion.asig.id);
   }
 
   async findAll(
@@ -224,38 +224,32 @@ export class AsignacionesService {
         },
       });
 
-      // Notificar al técnico anterior
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: asignacion.tecnicoId,
-          solicitud_id: asignacion.solicitudId,
-          tipo: 'REASIGNACION',
-          mensaje: `La solicitud ${asignacion.solicitudCodigo} ha sido reasignada: ${motivo}`,
-        },
-      });
-
-      // Notificar al nuevo técnico
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: tecnico.usuario_id,
-          solicitud_id: asignacion.solicitudId,
-          tipo: 'ASIGNACION',
-          mensaje: `Se te ha reasignado la solicitud ${asignacion.solicitudCodigo}: ${motivo}`,
-        },
-      });
-
-      // Notificar al cliente
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: solicitud!.creado_por,
-          solicitud_id: asignacion.solicitudId,
-          tipo: 'REASIGNACION',
-          mensaje: `Tu solicitud ${asignacion.solicitudCodigo} ha sido reasignada a ${tecnico.usuarios.nombre} ${tecnico.usuarios.apellido}`,
-        },
-      });
-
-      return nueva;
+      return { nueva, tecnico, solicitud };
     });
+
+    const codigo = asignacion.solicitudCodigo ?? `SOL-${asignacion.solicitudId}`;
+
+    // Notificar via NotificacionesService (WebSocket + DB)
+    await Promise.all([
+      this.notificacionesService.notificarReasignacion(
+        asignacion.tecnicoId,
+        codigo,
+        `${tecnico.usuarios.nombre} ${tecnico.usuarios.apellido}`,
+        motivo,
+      ),
+      this.notificacionesService.notificarAsignacion(
+        tecnico.usuario_id,
+        codigo,
+        `${tecnico.usuarios.nombre} ${tecnico.usuarios.apellido}`,
+        `Reasignación: ${motivo}`,
+      ),
+      this.notificacionesService.notificarReasignacion(
+        solicitud!.creado_por,
+        codigo,
+        `${tecnico.usuarios.nombre} ${tecnico.usuarios.apellido}`,
+        motivo,
+      ),
+    ]);
 
     return this.findOne((await this.prisma.asignaciones.findFirst({
       where: { solicitud_id: asignacion.solicitudId, activa: true },
@@ -285,24 +279,22 @@ export class AsignacionesService {
         await tx.historial_estados.create({
           data: {
             solicitud_id: asignacion.solicitudId,
-            estado_anterior_id: asignacion.solicitudId, // This will be the current state id, need to fetch
+            estado_anterior_id: asignacion.solicitudId,
             estado_nuevo_id: estadoPendiente.id,
             usuario_id: user.sub,
             comentario: 'Desasignación de técnico',
           },
         });
       }
-
-      // Notificar
-      await tx.notificaciones.create({
-        data: {
-          usuario_id: asignacion.tecnicoId,
-          solicitud_id: asignacion.solicitudId,
-          tipo: 'DESASIGNACION',
-          mensaje: `Has sido desasignado de la solicitud ${asignacion.solicitudCodigo}`,
-        },
-      });
     });
+
+    const codigo = asignacion.solicitudCodigo ?? `SOL-${asignacion.solicitudId}`;
+
+    // Notificar via NotificacionesService (WebSocket + DB)
+    await this.notificacionesService.notificarDesasignacion(
+      asignacion.tecnicoId,
+      codigo,
+    );
 
     return { message: 'Técnico desasignado correctamente' };
   }
