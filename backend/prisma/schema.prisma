@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model adjuntos {
+  id             Int         @id @default(autoincrement())
+  solicitud_id   Int
+  nombre_archivo String      @db.VarChar(200)
+  ruta_archivo   String      @db.VarChar(300)
+  tipo_mime      String?     @db.VarChar(80)
+  tamano_bytes   Int?
+  subido_por     Int
+  subido_en      DateTime    @default(now()) @db.Timestamptz(6)
+  solicitudes    solicitudes @relation(fields: [solicitud_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  usuarios       usuarios    @relation(fields: [subido_por], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([solicitud_id], map: "idx_adjuntos_solicitud")
+}
+
+model asignaciones {
+  id               Int         @id @default(autoincrement())
+  solicitud_id     Int
+  tecnico_id       Int
+  asignado_por     Int
+  motivo           String      @db.VarChar(250)
+  activa           Boolean     @default(true)
+  fecha_asignacion DateTime    @default(now()) @db.Timestamptz(6)
+  usuarios         usuarios    @relation(fields: [asignado_por], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  solicitudes      solicitudes @relation(fields: [solicitud_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tecnicos         tecnicos    @relation(fields: [tecnico_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model categorias_servicio {
+  id              Int            @id @default(autoincrement())
+  nombre          String         @unique @db.VarChar(100)
+  descripcion     String?        @db.VarChar(200)
+  especialidad_id Int
+  activo          Boolean        @default(true)
+  especialidades  especialidades @relation(fields: [especialidad_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  solicitudes     solicitudes[]
+
+  @@index([especialidad_id], map: "idx_categorias_especialidad")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model clientes {
+  id           Int           @id @default(autoincrement())
+  usuario_id   Int           @unique
+  razon_social String        @db.VarChar(150)
+  ruc          String        @unique @db.VarChar(13)
+  telefono     String?       @db.VarChar(20)
+  direccion    String?       @db.VarChar(200)
+  activo       Boolean       @default(true)
+  creado_en    DateTime      @default(now()) @db.Timestamptz(6)
+  usuarios     usuarios      @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sedes        sedes[]
+  solicitudes  solicitudes[]
+}
+
+model especialidades {
+  id                     Int                      @id @default(autoincrement())
+  nombre                 String                   @unique @db.VarChar(80)
+  descripcion            String?                  @db.VarChar(200)
+  activo                 Boolean                  @default(true)
+  categorias_servicio    categorias_servicio[]
+  tecnico_especialidades tecnico_especialidades[]
+}
+
+model estados {
+  id                                                              Int                 @id @default(autoincrement()) @db.SmallInt
+  nombre                                                          String              @unique @db.VarChar(40)
+  descripcion                                                     String?             @db.VarChar(150)
+  es_final                                                        Boolean             @default(false)
+  historial_estados_historial_estados_estado_anterior_idToestados historial_estados[] @relation("historial_estados_estado_anterior_idToestados")
+  historial_estados_historial_estados_estado_nuevo_idToestados    historial_estados[] @relation("historial_estados_estado_nuevo_idToestados")
+  solicitudes                                                     solicitudes[]
+}
+
+model historial_estados {
+  id                                                    Int         @id @default(autoincrement())
+  solicitud_id                                          Int
+  estado_anterior_id                                    Int?        @db.SmallInt
+  estado_nuevo_id                                       Int         @db.SmallInt
+  usuario_id                                            Int
+  comentario                                            String?     @db.VarChar(300)
+  fecha                                                 DateTime    @default(now()) @db.Timestamptz(6)
+  estados_historial_estados_estado_anterior_idToestados estados?    @relation("historial_estados_estado_anterior_idToestados", fields: [estado_anterior_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estados_historial_estados_estado_nuevo_idToestados    estados     @relation("historial_estados_estado_nuevo_idToestados", fields: [estado_nuevo_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  solicitudes                                           solicitudes @relation(fields: [solicitud_id], references: [id], onUpdate: NoAction)
+  usuarios                                              usuarios    @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([solicitud_id, fecha], map: "idx_historial_solicitud")
+}
+
+model notificaciones {
+  id           Int          @id @default(autoincrement())
+  usuario_id   Int
+  solicitud_id Int?
+  tipo         String       @db.VarChar(40)
+  mensaje      String       @db.VarChar(300)
+  leida        Boolean      @default(false)
+  creado_en    DateTime     @default(now()) @db.Timestamptz(6)
+  solicitudes  solicitudes? @relation(fields: [solicitud_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuarios     usuarios     @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([usuario_id, leida], map: "idx_notificaciones_usuario")
+}
+
+model parametros_operativos {
+  id          Int     @id @default(autoincrement())
+  clave       String  @unique @db.VarChar(60)
+  valor       String  @db.VarChar(120)
+  descripcion String? @db.VarChar(200)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model prioridades {
+  id          Int           @id @default(autoincrement()) @db.SmallInt
+  nombre      String        @unique @db.VarChar(30)
+  plazo_horas Int
+  orden       Int           @unique @db.SmallInt
+  solicitudes solicitudes[]
+}
+
+model roles {
+  id          Int        @id @default(autoincrement()) @db.SmallInt
+  nombre      String     @unique @db.VarChar(30)
+  descripcion String?    @db.VarChar(150)
+  usuarios    usuarios[]
+}
+
+model sedes {
+  id          Int           @id @default(autoincrement())
+  cliente_id  Int
+  nombre      String        @db.VarChar(100)
+  direccion   String        @db.VarChar(200)
+  ciudad      String        @default("Guayaquil") @db.VarChar(60)
+  activo      Boolean       @default(true)
+  clientes    clientes      @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  solicitudes solicitudes[]
+
+  @@unique([cliente_id, nombre])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model solicitudes {
+  id                  Int                 @id @default(autoincrement())
+  codigo              String              @unique @db.VarChar(20)
+  cliente_id          Int
+  sede_id             Int
+  categoria_id        Int
+  prioridad_id        Int                 @db.SmallInt
+  estado_id           Int                 @db.SmallInt
+  creado_por          Int
+  descripcion         String
+  equipo_afectado     String?             @db.VarChar(150)
+  fecha_registro      DateTime            @default(now()) @db.Timestamptz(6)
+  fecha_limite        DateTime            @db.Timestamptz(6)
+  fecha_resolucion    DateTime?           @db.Timestamptz(6)
+  fecha_cierre        DateTime?           @db.Timestamptz(6)
+  resolucion          String?
+  adjuntos            adjuntos[]
+  asignaciones        asignaciones[]
+  historial_estados   historial_estados[]
+  notificaciones      notificaciones[]
+  categorias_servicio categorias_servicio @relation(fields: [categoria_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  clientes            clientes            @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuarios            usuarios            @relation(fields: [creado_por], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estados             estados             @relation(fields: [estado_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  prioridades         prioridades         @relation(fields: [prioridad_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sedes               sedes               @relation(fields: [sede_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([categoria_id], map: "idx_solicitudes_categoria")
+  @@index([cliente_id], map: "idx_solicitudes_cliente")
+  @@index([estado_id], map: "idx_solicitudes_estado")
+  @@index([fecha_limite], map: "idx_solicitudes_limite")
+  @@index([prioridad_id], map: "idx_solicitudes_prioridad")
+}
+
+model tecnico_especialidades {
+  tecnico_id      Int
+  especialidad_id Int
+  especialidades  especialidades @relation(fields: [especialidad_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tecnicos        tecnicos       @relation(fields: [tecnico_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tecnico_id, especialidad_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tecnicos {
+  id                     Int                      @id @default(autoincrement())
+  usuario_id             Int                      @unique
+  cedula                 String                   @unique @db.VarChar(10)
+  telefono               String?                  @db.VarChar(20)
+  disponible             Boolean                  @default(true)
+  carga_maxima           Int                      @default(5) @db.SmallInt
+  activo                 Boolean                  @default(true)
+  asignaciones           asignaciones[]
+  tecnico_especialidades tecnico_especialidades[]
+  usuarios               usuarios                 @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model tokens_recuperacion {
+  id         Int      @id @default(autoincrement())
+  usuario_id Int
+  tipo       String   @default("recuperacion") @db.VarChar(20)
+  token_hash String   @unique @db.VarChar(255)
+  expira_en  DateTime @db.Timestamptz(6)
+  usado      Boolean  @default(false)
+  creado_en  DateTime @default(now()) @db.Timestamptz(6)
+  usuarios   usuarios @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([usuario_id], map: "idx_tokens_usuario")
+}
+
+model usuarios {
+  id                  Int                   @id @default(autoincrement())
+  rol_id              Int                   @db.SmallInt
+  nombre              String                @db.VarChar(80)
+  apellido            String                @db.VarChar(80)
+  email               String                @unique @db.VarChar(120)
+  password_hash       String                @db.VarChar(255)
+  activo              Boolean               @default(true)
+  email_verificado    Boolean               @default(true)
+  creado_en           DateTime              @default(now()) @db.Timestamptz(6)
+  actualizado_en      DateTime              @default(now()) @db.Timestamptz(6)
+  adjuntos            adjuntos[]
+  asignaciones        asignaciones[]
+  clientes            clientes?
+  historial_estados   historial_estados[]
+  notificaciones      notificaciones[]
+  solicitudes         solicitudes[]
+  tecnicos            tecnicos?
+  tokens_recuperacion tokens_recuperacion[]
+  roles               roles                 @relation(fields: [rol_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([rol_id], map: "idx_usuarios_rol")
+}
