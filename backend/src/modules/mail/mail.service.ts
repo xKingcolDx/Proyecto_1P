@@ -36,10 +36,11 @@ export class MailService {
         port: puerto,
         secure: (config.get('SMTP_SECURE') ?? String(puerto === 465)) === 'true',
         auth: config.get('SMTP_USER') ? { user: config.get('SMTP_USER'), pass: config.get('SMTP_PASS') } : undefined,
-        // Sin estos límites, un puerto SMTP bloqueado por el hosting deja la conexión colgada ~2 min.
-        connectionTimeout: 10_000,
-        greetingTimeout: 10_000,
-        socketTimeout: 20_000,
+        // Sin estos límites, un puerto SMTP bloqueado deja la conexión colgada ~2 min
+        // y la función serverless (Vercel) se corta antes de responder.
+        connectionTimeout: 6_000,
+        greetingTimeout: 6_000,
+        socketTimeout: 10_000,
       });
     }
   }
@@ -49,13 +50,19 @@ export class MailService {
   }
 
   /**
-   * Envía sin hacer esperar al usuario: la respuesta HTTP no depende del servidor de correo.
-   * Si el envío falla queda en el log y el usuario puede pedir el reenvío.
+   * Envía y espera el resultado, pero nunca lanza error: si el correo falla, la operación
+   * (registro, recuperación) igual responde y el usuario puede pedir el reenvío.
+   * Se espera el envío porque en Vercel la función se congela al responder y un envío
+   * "en segundo plano" no llegaría a salir.
    */
-  enviarEnSegundoPlano(c: Correo): void {
-    this.enviar(c).catch((e: Error) =>
-      this.logger.error(`No se pudo enviar "${c.asunto}" a ${c.para}: ${e.message}`),
-    );
+  async enviarSinFallar(c: Correo): Promise<boolean> {
+    try {
+      await this.enviar(c);
+      return true;
+    } catch (e) {
+      this.logger.error(`No se pudo enviar "${c.asunto}" a ${c.para}: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   async enviar(c: Correo): Promise<void> {
@@ -70,11 +77,17 @@ export class MailService {
       return;
     }
 
-    mkdirSync(this.bandeja, { recursive: true });
-    const archivo = join(this.bandeja, `${Date.now()}-${c.para.replace(/[^a-z0-9@.]/gi, '_')}.html`);
-    writeFileSync(archivo, html, 'utf8');
-    this.logger.warn(`SMTP no configurado: "${c.asunto}" para ${c.para} guardado en ${archivo}`);
-    if (c.boton) this.logger.warn(`Enlace: ${c.boton.url}`);
+    // Sin SMTP: se escribe el enlace en el log. En Vercel el disco es de solo lectura,
+    // así que guardar el HTML es opcional y su fallo no interrumpe nada.
+    if (c.boton) this.logger.warn(`SMTP no configurado. Enlace para ${c.para}: ${c.boton.url}`);
+    try {
+      mkdirSync(this.bandeja, { recursive: true });
+      const archivo = join(this.bandeja, `${Date.now()}-${c.para.replace(/[^a-z0-9@.]/gi, '_')}.html`);
+      writeFileSync(archivo, html, 'utf8');
+      this.logger.warn(`SMTP no configurado: "${c.asunto}" para ${c.para} guardado en ${archivo}`);
+    } catch {
+      this.logger.warn(`SMTP no configurado: "${c.asunto}" para ${c.para} (no se pudo guardar copia local)`);
+    }
   }
 
   private plantilla(c: Correo): string {
