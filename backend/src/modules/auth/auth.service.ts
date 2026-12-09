@@ -169,7 +169,7 @@ export class AuthService {
     if (!usuario || !usuario.activo) return { message: MENSAJE_RECUPERACION };
 
     const token = await this.crearToken(usuario.id, 'recuperacion', this.resetTokenTtlHours);
-    await this.mail.enviar({
+    this.mail.enviarEnSegundoPlano({
       para: usuario.email,
       asunto: 'Restablece tu contraseña de ServiGest',
       titulo: `Hola, ${usuario.nombre}`,
@@ -287,7 +287,7 @@ export class AuthService {
 
   private async enviarVerificacion(usuarioId: number, email: string, nombre: string) {
     const token = await this.crearToken(usuarioId, 'verificacion', this.verifyTokenTtlHours);
-    await this.mail.enviar({
+    this.mail.enviarEnSegundoPlano({
       para: email,
       asunto: 'Confirma tu correo en ServiGest',
       titulo: `Bienvenido, ${nombre}`,

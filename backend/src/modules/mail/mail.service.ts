@@ -36,12 +36,26 @@ export class MailService {
         port: puerto,
         secure: (config.get('SMTP_SECURE') ?? String(puerto === 465)) === 'true',
         auth: config.get('SMTP_USER') ? { user: config.get('SMTP_USER'), pass: config.get('SMTP_PASS') } : undefined,
+        // Sin estos límites, un puerto SMTP bloqueado por el hosting deja la conexión colgada ~2 min.
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
       });
     }
   }
 
   get modo(): 'smtp' | 'bandeja-local' {
     return this.transporte ? 'smtp' : 'bandeja-local';
+  }
+
+  /**
+   * Envía sin hacer esperar al usuario: la respuesta HTTP no depende del servidor de correo.
+   * Si el envío falla queda en el log y el usuario puede pedir el reenvío.
+   */
+  enviarEnSegundoPlano(c: Correo): void {
+    this.enviar(c).catch((e: Error) =>
+      this.logger.error(`No se pudo enviar "${c.asunto}" a ${c.para}: ${e.message}`),
+    );
   }
 
   async enviar(c: Correo): Promise<void> {

@@ -5,7 +5,8 @@ export const USER_KEY = 'servigest_user';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000/api',
-  timeout: 15000,
+  // 60 s: los hostings gratuitos tardan en despertar el servidor tras un rato sin uso.
+  timeout: 60000,
   headers: { 'Content-Type': 'application/json' },
 });
 
