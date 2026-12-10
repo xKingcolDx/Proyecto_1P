@@ -14,20 +14,23 @@ export interface Correo {
 }
 
 /**
- * Envío de correos. Con SMTP_HOST configurado usa ese servidor (Gmail, Outlook, Mailtrap…).
- * Sin SMTP (desarrollo) guarda cada correo como HTML en la carpeta MAIL_OUTBOX_DIR
+ * Envío de correos. Prioridad: API de Brevo (BREVO_API_KEY, por HTTPS, funciona en hostings
+ * que bloquean SMTP), luego SMTP (SMTP_HOST: Gmail, Outlook, Mailtrap…).
+ * Sin ninguno (desarrollo) guarda cada correo como HTML en la carpeta MAIL_OUTBOX_DIR
  * y escribe el enlace en la consola, para poder probar los flujos sin un servidor de correo.
  */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger('Correo');
   private readonly transporte?: nodemailer.Transporter;
+  private readonly brevoKey?: string;
   private readonly remitente: string;
   private readonly bandeja: string;
 
   constructor(config: ConfigService) {
     this.remitente = config.get('MAIL_FROM') ?? 'ServiGest Ecuador <no-responder@servigest.ec>';
     this.bandeja = resolve(config.get('MAIL_OUTBOX_DIR') ?? 'outbox');
+    this.brevoKey = config.get<string>('BREVO_API_KEY');
     const host = config.get<string>('SMTP_HOST');
     if (host) {
       const puerto = parseInt(config.get('SMTP_PORT') ?? '587', 10);
@@ -46,7 +49,7 @@ export class MailService {
   }
 
   get modo(): 'smtp' | 'bandeja-local' {
-    return this.transporte ? 'smtp' : 'bandeja-local';
+    return this.transporte || this.brevoKey ? 'smtp' : 'bandeja-local';
   }
 
   /**
@@ -71,13 +74,29 @@ export class MailService {
       .filter(Boolean)
       .join('\n\n');
 
+    if (this.brevoKey) {
+      const m = this.remitente.match(/^(.*)<(.+)>$/);
+      const sender = m
+        ? { name: m[1].trim().replace(/^"|"$/g, ''), email: m[2].trim() }
+        : { email: this.remitente };
+      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': this.brevoKey, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sender, to: [{ email: c.para }], subject: c.asunto, htmlContent: html, textContent: texto }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!r.ok) throw new Error(`Brevo ${r.status}: ${await r.text()}`);
+      this.logger.log(`Enviado "${c.asunto}" a ${c.para}`);
+      return;
+    }
+
     if (this.transporte) {
       await this.transporte.sendMail({ from: this.remitente, to: c.para, subject: c.asunto, html, text: texto });
       this.logger.log(`Enviado "${c.asunto}" a ${c.para}`);
       return;
     }
 
-    // Sin SMTP: se escribe el enlace en el log. En Vercel el disco es de solo lectura,
+    // Sin correo configurado: se escribe el enlace en el log. En Vercel el disco es de solo lectura,
     // así que guardar el HTML es opcional y su fallo no interrumpe nada.
     if (c.boton) this.logger.warn(`SMTP no configurado. Enlace para ${c.para}: ${c.boton.url}`);
     try {
